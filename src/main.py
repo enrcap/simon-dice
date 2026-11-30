@@ -9,7 +9,72 @@ import cv2
 
 ROOT = Path(__file__).resolve().parents[1]
 TITLE = "Simon dice | Esc: salir"
+class Partida:
+    """Adapta los fotogramas del núcleo al motor de juego en texto."""
 
+    def __init__(self, mirror):
+        from .gestures import GestureRecognizer
+        from .game import GameEngine
+        from .models import Settings
+        from .tracker import TorsoTracker
+
+        self.settings = Settings(mirror=mirror, speedup=False)
+        self.tracker = TorsoTracker(2, mirror=mirror)
+        self.players = {p: GestureRecognizer(p, self.settings) for p in (1, 2)}
+        self.samples = {p: deque(maxlen=15) for p in self.players}
+        self.engine = GameEngine(self.settings)
+        self.status = "Colocaos en las zonas iniciales, de pie y con los brazos abajo."
+        self.ready = False
+        self.result_until = 0
+        self.poses = {}
+
+    def process(self, packet):
+        stamp = packet.timestamp
+        self.poses = self.tracker.update(packet.poses, stamp)
+        if self.tracker.ambiguous:
+            self.__init__(self.settings.mirror)
+            self.status = "Colocaos de nuevo en las zonas iniciales."
+            return
+        active = self.engine.deadline is not None and self.engine._active
+        required = self.engine.alive
+        ready = bool(required)
+        for player in required:
+            recognizer = self.players[player]
+            pose = self.poses.get(player)
+            visible = recognizer.visible(pose)
+            if not recognizer.calibrated:
+                if visible:
+                    self.samples[player].append(pose)
+                    if len(self.samples[player]) == 15:
+                        recognizer.calibrate(list(self.samples[player]))
+                else:
+                    self.samples[player].clear()
+            events = recognizer.update(pose, stamp)
+            ready &= recognizer.calibrated and recognizer.is_rest(pose) and recognizer.reliable
+            if active:
+                self.engine.observe(player, visible and recognizer.reliable, stamp)
+                for event in events:
+                    self.engine.handle_event(event)
+        self.ready = ready and not active and not self.engine.finished and stamp >= self.result_until
+        if active:
+            if stamp >= self.engine.confirmation_deadline:
+                result = self.engine.resolve(stamp)
+                decisions = " | ".join(f"J{p}: {r.reason}" for p, r in result.players.items())
+                self.status = result.reason if result.invalid else decisions
+                if self.engine.finished and self.engine.winner:
+                    self.status = f"Gana J{self.engine.winner}. " + self.status
+                self.result_until = stamp + 1
+            else:
+                remaining = max(0, self.engine.deadline - stamp)
+                self.status = f"{self.engine.command.phrase}  {remaining:.1f} s"
+        elif self.ready:
+            self.status = "Listos. Pulsa ESPACIO para la siguiente orden."
+
+    def start_round(self, stamp):
+        if self.ready:
+            self.engine.next_command()
+            self.engine.begin_response(stamp)
+            self.ready = False
 
 
 def label(image, text, line=0):
@@ -32,6 +97,7 @@ def main(argv=None):
     from .decoder import Acceso
     from .patterns import zona_tarjeta
     access = Acceso()
+    game = Partida(mirror) if (ROOT / "src" / "gestures.py").is_file() else None
     camera = CameraWorker(args.camera, model, calibration_path=profile, require_cards=True)
     stamps = deque(maxlen=30)
     camera.start()
@@ -73,7 +139,11 @@ def main(argv=None):
             else:
                 if packet is not None:
                     poses = dict(enumerate(packet.poses, 1))
-                draw_poses(image, poses, mirror)
+                    if game is not None:
+                        game.process(packet)
+                draw_poses(image, game.poses if game is not None else poses, mirror)
+                if game is not None:
+                    label(image, game.status, 1)
             cv2.imshow(TITLE, image)
             key = cv2.waitKey(1) & 255
             if key in (27, ord("q")) or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
@@ -83,6 +153,8 @@ def main(argv=None):
             if access is not None and args.debug and key == ord("p"):
                 access = None
                 camera.allow_pose()
+            if access is None and game is not None and key == 32:
+                game.start_round(time.monotonic())
     except (RuntimeError, cv2.error) as error:
         print(error, file=sys.stderr)
         return 1
