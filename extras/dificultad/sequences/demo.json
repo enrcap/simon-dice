@@ -1,0 +1,10 @@
+[
+  {"gesture": "left", "valid": true},
+  {"gesture": "right", "valid": true},
+  {"gesture": "both", "valid": false},
+  {"gesture": "squat", "valid": true},
+  {"gesture": "left", "valid": false},
+  {"gesture": "both", "valid": true},
+  {"gesture": "squat", "valid": false},
+  {"gesture": "right", "valid": false}
+]
