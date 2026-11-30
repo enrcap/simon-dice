@@ -11,6 +11,8 @@ def main(argv=None):
     parser.add_argument("--simulate", action="store_true", help="Jugadores sintéticos controlados desde la interfaz")
     parser.add_argument("--smoke-test", action="store_true", help="Prueba de arranque de 3 s, simulada y sin audio")
     parser.add_argument("--fullscreen", action="store_true")
+    parser.add_argument("--verify", action="store_true", help="Comprueba voz, bibliotecas y modelo y guarda un informe")
+    parser.add_argument("--verify-camera", action="store_true", help="Comprueba además captura e inferencia reales durante 8 s")
     parser.add_argument("--camera", type=int, choices=range(10), default=0, help="Webcam al abrir (0 por defecto)")
     parser.add_argument("--calibrate", action="store_true", help="Calibra la webcam con un tablero de ajedrez")
     parser.add_argument("--square-mm", type=float, default=25, help="Lado de un cuadrado del tablero en mm (25 por defecto)")
@@ -45,6 +47,12 @@ def main(argv=None):
         else:
             QMessageBox.warning(None, "Calibración de la cámara", f"No se pudo completar la calibración.\n{report_path}")
         return result
+    if args.verify or args.verify_camera:
+        from extras.build_windows.checks import verify_runtime
+        report = verify_runtime(root, assets, args.camera if args.verify_camera else None)
+        if sys.stdout is not None:
+            print(json.dumps(report, ensure_ascii=False))
+        return 0 if report["ok"] else 1
     window = GameWindow(root, assets, simulate=args.simulate or args.smoke_test, smoke=args.smoke_test, debug=args.debug)
     window.showFullScreen() if args.fullscreen else window.show()
     if args.camera is not None and not (args.simulate or args.smoke_test):
