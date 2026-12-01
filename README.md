@@ -14,3 +14,10 @@ python -m src.main
 
 Para usar otra webcam, indica su índice con `--camera`. Pulsa R para reiniciar
 la secuencia y Esc para salir.
+
+## Jugar
+
+Tras desbloquear el juego, colocaos frente a la webcam, de pie y con los
+brazos abajo. Cuando estéis listos, pulsa Espacio para iniciar la ronda.
+Sigue la orden si empieza por «Simón dice». Las órdenes son levantar la
+mano izquierda, levantar la derecha, levantar ambas manos y agacharse.
