@@ -6,12 +6,22 @@ import threading
 import time
 
 from .camera_open import open_camera
+from .models import Point, Pose
+
+
+LANDMARK_NAMES = {
+    0: "nose", 11: "left_shoulder", 12: "right_shoulder",
+    13: "left_elbow", 14: "right_elbow", 15: "left_wrist",
+    16: "right_wrist", 23: "left_hip", 24: "right_hip",
+    25: "left_knee", 26: "right_knee", 27: "left_ankle",
+    28: "right_ankle",
+}
 
 
 @dataclass
 class FramePacket:
     image: object
-    poses: list
+    poses: list[Pose]
     timestamp: float
     error: str = ""
     calibration_status: str = ""
@@ -45,7 +55,9 @@ class CameraWorker:
             return
         self._stop.clear()
         self._threads = [threading.Thread(target=self._capture, daemon=True,
-                                         name="SimonCapture")]
+                                         name="SimonCapture"),
+                         threading.Thread(target=self._inference, daemon=True,
+                                         name="SimonPose")]
         for thread in self._threads:
             thread.start()
 
@@ -128,8 +140,13 @@ class CameraWorker:
                     if self._stop.is_set():
                         break
                     self._pending = (frame, captured_at, calibration_status)
-                    self._output = FramePacket(frame, [], captured_at,
-                                               calibration_status=calibration_status, pose_ready=False)
+                    # Keep the live preview moving while imports, model loading
+                    # and the first inference run on the other thread. Switch
+                    # atomically to pose packets so capture cannot overwrite one.
+                    if self._pose_allowed.is_set() and not self._pose_ready.is_set():
+                        self._output = FramePacket(frame, [], captured_at,
+                                                   calibration_status=calibration_status,
+                                                   pose_ready=False)
                     self._condition.notify_all()
         except Exception as exc:
             self._fail(f"Cámara: {exc}")
@@ -137,6 +154,67 @@ class CameraWorker:
             if camera is not None:
                 camera.release()
 
+    def _read_cards(self):
+        from .patterns import detectar_tarjeta
 
+        while not self._stop.is_set() and not self._pose_allowed.is_set():
+            pending = self._take_pending()
+            if pending is not None:
+                frame, timestamp, calibration_status = pending
+                number, contour = detectar_tarjeta(frame)
+                self._publish(FramePacket(frame, [], timestamp, calibration_status=calibration_status,
+                                          card_number=number, card_contour=contour, pose_ready=False))
 
-
+    def _inference(self):
+        try:
+            if not self._pose_allowed.is_set():
+                self._read_cards()
+            if self._stop.is_set():
+                return
+            import cv2
+            import mediapipe as mp
+            if not self.model_path.is_file():
+                raise RuntimeError("Falta el modelo de pose. Ejecuta instalar.bat o tools/download_model.py.")
+            options = mp.tasks.vision.PoseLandmarkerOptions(
+                base_options=mp.tasks.BaseOptions(model_asset_path=str(self.model_path)),
+                running_mode=mp.tasks.vision.RunningMode.VIDEO,
+                num_poses=max(2, self.players),
+                min_pose_detection_confidence=0.5,
+                min_pose_presence_confidence=0.5,
+                min_tracking_confidence=0.5,
+                output_segmentation_masks=False,
+            )
+            last_ms = -1
+            origin = time.monotonic()
+            with mp.tasks.vision.PoseLandmarker.create_from_options(options) as detector:
+                while not self._stop.is_set():
+                    pending = self._take_pending()
+                    if pending is None:
+                        continue
+                    frame, timestamp, calibration_status = pending
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    stamp_ms = max(last_ms + 1, int((timestamp - origin) * 1000))
+                    last_ms = stamp_ms
+                    result = detector.detect_for_video(image, stamp_ms)
+                    poses = []
+                    for i, landmarks in enumerate(result.pose_landmarks):
+                        points = {}
+                        for index, name in LANDMARK_NAMES.items():
+                            joint = landmarks[index]
+                            visibility = joint.visibility if joint.visibility is not None else 0.0
+                            presence = joint.presence if joint.presence is not None else 0.0
+                            confidence = min(visibility, presence)
+                            if not (0 <= joint.x <= 1 and 0 <= joint.y <= 1):
+                                confidence = 0.0
+                            points[name] = Point(joint.x, joint.y, confidence)
+                        world = {}
+                        if i < len(result.pose_world_landmarks):
+                            for index, name in LANDMARK_NAMES.items():
+                                if name.endswith(("_hip", "_knee", "_ankle")):
+                                    joint = result.pose_world_landmarks[i][index]
+                                    world[name] = (joint.x, joint.y, joint.z)
+                        poses.append(Pose(points, timestamp, aspect=frame.shape[1] / frame.shape[0], world=world))
+                    self._publish(FramePacket(frame, poses, timestamp, calibration_status=calibration_status))
+        except Exception as exc:
+            self._fail(f"Estimación de pose: {exc}")
