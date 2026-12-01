@@ -27,8 +27,8 @@ def _allowed_players():
     return _practice.PLAYER_COUNTS if _practice else (2,)
 
 
-_difficulty = None
-_practice = None
+_difficulty = _optional('dificultad')
+_practice = _optional('practica')
 
 
 class GameEngine:
@@ -67,14 +67,14 @@ class GameEngine:
 
     @property
     def _difficulty_progress(self):
-        return 0.0
+        return _difficulty.progress(self.settings, self.streak) if _difficulty else 0.0
 
     def upcoming_command(self) -> Command:
         if self.commands:
             return self.commands[self._cursor % len(self.commands)]
         if self._pending_command is None:
-            available = list(Gesture)
-            trap_probability = .28
+            available = _difficulty.available_gestures(Gesture, self._recent_gestures) if _difficulty else list(Gesture)
+            trap_probability = _difficulty.trap_probability(self._difficulty_progress) if _difficulty else .28
             self._pending_command = Command(self._rng.choice(available), self._rng.random() >= trap_probability)
         return self._pending_command
 
@@ -90,22 +90,28 @@ class GameEngine:
             self._recent_gestures = [*self._recent_gestures[-1:], self.command.gesture]
         self._pending_command = None
         self._cursor += 1
-        self.response_duration = self.settings.response_seconds
+        self.response_duration = (_difficulty.response_duration(self.settings, self._difficulty_progress)
+                                  if _difficulty else self.settings.response_seconds)
         self.audio_end = self.scoring_start = self.deadline = self.confirmation_deadline = None
         self._result = None
         return self.command
 
     @property
     def speech_rate(self):
-        return 1.0
+        return _difficulty.speech_rate(self.settings, self.round_number) if _difficulty else 1.0
 
     def begin_response(self, audio_end: float, *, command_started_at: float | None = None) -> None:
         if self.command is None or self._active or self.finished:
             raise ValueError("No hay una orden pendiente de abrir")
         self.audio_end = audio_end
         self.scoring_start = audio_end
+        if not self.command.valid and command_started_at is not None:
+            self.scoring_start = min(command_started_at, audio_end)
         self.deadline = audio_end + self.response_duration
-        self.confirmation_deadline = self.deadline
+        # A visible onset can precede the confirming pose and its stable hold.
+        # One-hand disambiguation and the hold run together in the recognizer.
+        self.confirmation_deadline = (self.deadline + max(self.settings.hold_seconds, self.settings.both_grace)
+                                      + CONFIRMATION_MOTION_MARGIN)
         self._events = {p: [] for p in self.alive}
         self._early_gestures.clear()
         self._observations = {p: [] for p in self.alive}
