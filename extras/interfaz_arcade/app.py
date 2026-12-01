@@ -18,31 +18,8 @@ from src.game import GameEngine
 from src.gestures import GestureRecognizer
 from src.models import Command, Gesture, GESTURE_LABELS, Settings
 from extras.voz.phrases import AUDIO_TEST, DRAW, INTRO, PRACTICE_END, RESET, WINNERS
-
-class ReplayBuffer:
-    def __init__(self, **kwargs):
-        pass
-
-    def clear(self):
-        pass
-
-    def add(self, *args, **kwargs):
-        pass
-
-    def clip(self, *args, **kwargs):
-        return []
-
-
-class SessionLog:
-    def __init__(self, *args):
-        pass
-
-    def write(self, *args, **kwargs):
-        pass
-
-    def close(self):
-        pass
-
+from extras.repeticion.replay import ReplayBuffer
+from extras.registro.session_log import SessionLog
 from extras.simulador.simulation import background, synthetic_pose, interpolate
 from src.tracker import TorsoTracker
 from .video_widget import VideoWidget
@@ -490,7 +467,8 @@ class GameWindow(QMainWindow):
         else:
             model = self.assets / "models" / "pose_landmarker_full.task"
             if not model.is_file():
-                self.hint.setText("Falta el modelo de pose. Ejecuta instalar.bat para descargarlo."); return
+                self.hint.setText("Falta el modelo de pose. Ejecuta python tools/download_model.py.")
+                return
             self.worker = CameraWorker(self.settings.camera, model, self.settings.players,
                                        calibration_path=self._calibration_path(), require_cards=True)
             self.phase = "access"
@@ -504,7 +482,7 @@ class GameWindow(QMainWindow):
             self.worker.start()
 
     def _open_card_sheet(self):
-        path = self.assets / "assets" / "cards" / "tarjetas.png"
+        path = self.assets / "assets" / "cards" / "tarjetas.pdf"
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.warning(self, "Tarjetas", f"No se pudo abrir la hoja de tarjetas.\n{path}")
 
