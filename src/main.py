@@ -85,10 +85,16 @@ def label(image, text, line=0):
 
 
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if "--arcade" in argv:
+        from extras.interfaz_arcade.launcher import main as arcade
+        return arcade([arg for arg in argv if arg != "--arcade"])
     parser = argparse.ArgumentParser(description="Simón dice con webcam")
     parser.add_argument("--camera", type=int, default=0, choices=range(10))
     parser.add_argument("--sin-espejo", action="store_true")
     parser.add_argument("--debug", action="store_true", help="Activa el salto de tarjetas con P")
+    parser.add_argument("--arcade", action="store_true")
     args = parser.parse_args(argv)
     from .camera import CameraWorker
     profile = ROOT / "calibration" / "parametros.json"
