@@ -73,3 +73,44 @@ El lector reutiliza el filtro gaussiano, la binarización y la morfología de
 las prácticas. Corrige la perspectiva y compara siluetas con cuatro
 plantillas. MediaPipe Pose aporta las articulaciones. El código del proyecto
 sigue a los jugadores y decide qué gestos hacen.
+
+## Estructura del proyecto
+
+```text
+simon-dice/
+├── src/
+│   ├── main.py            # Arranque del juego
+│   ├── camera.py          # Captura de la webcam y estimación de pose
+│   ├── patterns.py        # Reconocimiento de tarjetas
+│   ├── decoder.py         # Comprobación de la clave
+│   ├── tracker.py         # Seguimiento de cada jugador
+│   ├── gestures.py        # Reconocimiento de gestos
+│   └── game.py            # Reglas y resultado de cada ronda
+├── calibration/          # Calibración de la webcam y perfil de lente
+├── assets/cards/         # PDF imprimible de las tarjetas
+├── extras/
+│   ├── interfaz_arcade/   # Pantalla de juego y coordinación de la partida
+│   ├── voz/               # Locuciones y control del turno
+│   ├── registro/          # Registro de partidas
+│   └── repeticion/        # Reproducción del gesto de una eliminación
+├── tools/                # Descarga del modelo de pose
+├── ui/                   # Fuentes e iconos
+└── requirements.txt      # Dependencias de Python
+```
+
+## Flujo de ejecución
+
+```mermaid
+flowchart TD
+    A["Abrir arcade y conectar la webcam"] --> B["Capturar fotogramas y aplicar el perfil de lente si es compatible"]
+    B --> C["Detectar las tarjetas y comprobar la clave"]
+    C -->|Clave correcta| D["Estimar las articulaciones y asignar cada jugador"]
+    D --> E["Calibrar la postura de reposo"]
+    E --> F["Reproducir la orden y evaluar los gestos"]
+    F --> G["Mostrar y registrar el resultado de la ronda"]
+    G -->|Si continúa la partida| F
+```
+
+`extras/interfaz_arcade/app.py` coordina el paso del acceso a la partida.
+En una orden válida, el turno se abre al terminar la voz. Si hay una
+eliminación, la interfaz puede mostrar una repetición.
