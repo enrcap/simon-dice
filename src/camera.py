@@ -174,7 +174,7 @@ class CameraWorker:
             import cv2
             import mediapipe as mp
             if not self.model_path.is_file():
-                raise RuntimeError("Falta el modelo de pose. Ejecuta instalar.bat o tools/download_model.py.")
+                raise RuntimeError("Falta el modelo de pose. Ejecuta python tools/download_model.py.")
             options = mp.tasks.vision.PoseLandmarkerOptions(
                 base_options=mp.tasks.BaseOptions(model_asset_path=str(self.model_path)),
                 running_mode=mp.tasks.vision.RunningMode.VIDEO,
