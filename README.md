@@ -7,7 +7,9 @@ o agachándose.
 ## Instalar y arrancar
 
 Necesitas una webcam, salida de audio y Python 3.12, 3.13 o 3.14 de 64 bits.
-Ejecuta estos comandos desde la carpeta del proyecto:
+En GitHub, pulsa **Code → Download ZIP** y extrae todos los archivos. Abre
+una terminal en la carpeta descomprimida que contiene `requirements.txt`
+y ejecuta estos comandos.
 
 ```text
 python -m pip install -r requirements.txt
